@@ -1,0 +1,27 @@
+/dist/
+.DS_Store
+__pycache__/
+*.pyc
+/wakehinge
+/wakehinge.exe
+
+# Local service state, credentials and signing material
+.env
+.env.*
+!.env.example
+session.json
+preferences.json
+*.p12
+*.pfx
+*.key
+*.pem
+*.mobileprovision
+*.provisionprofile
+*.log
+gitleaks-report*.json
+/.claude/
+/.codex/
+/.gemini/
+.netrc
+*.p8
+*.keystore

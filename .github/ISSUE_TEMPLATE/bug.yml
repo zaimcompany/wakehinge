@@ -1,0 +1,35 @@
+name: Bug report
+description: Report unexpected behavior in the desktop app or a tool integration.
+labels: [bug]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: WakeHinge version
+      placeholder: Release number or commit
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Operating system and device
+      description: Include your OS version and processor. For Linux, include your desktop environment.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: What happened?
+      description: Include steps to reproduce, what you expected, and what actually happened. English or Turkish is welcome.
+    validations:
+      required: true
+  - type: textarea
+    id: power
+    attributes:
+      label: Power or integration details
+      description: For sleep issues, include battery or external power, lid position, and the status shown by WakeHinge. For tool integrations, include the tool name and version.
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Relevant messages or screenshots
+      description: Remove private paths, API keys and session identifiers before sharing.

@@ -1,0 +1,18 @@
+name: Feature request
+description: Describe a workflow WakeHinge could support.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: use-case
+    attributes:
+      label: What are you trying to do?
+      description: Describe your workflow, the platform or tool you use, and where you get stuck. English or Turkish is welcome.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: What would you like to happen?
+      description: Include any workaround you use today.
+    validations:
+      required: true

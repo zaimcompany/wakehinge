@@ -1,0 +1,551 @@
+#!/usr/bin/python3
+"""Native Linux front end for the WakeHinge power service."""
+
+import hashlib
+import hmac
+import http.client
+import json
+import os
+import secrets
+import subprocess
+import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import gi
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
+from gi.repository import Gdk, Gio, GLib, Gtk
+
+APP_NAME = "WakeHinge"
+HOST = "127.0.0.1"
+PORT = 47653
+SERVICE_VERSION = 5
+APP_ID = "com.zaimcompany.wakehinge"
+PORTABLE_ICON = Path(__file__).resolve().with_name("wakehinge.png")
+
+
+class Service:
+    def __init__(self):
+        self.process = None
+
+    def request(self, path, data=None, timeout=7):
+        directory = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+        if not directory.is_absolute():
+            raise ValueError("Ayar dizini mutlak bir dosya yolu olmalı.")
+        with (directory / APP_NAME / "session.json").open(encoding="utf-8") as file:
+            session = json.load(file)
+        if not isinstance(session, dict):
+            raise ValueError("Yerel oturum geçersiz.")
+        panel_key, token = session.get("panelKey"), session.get("token")
+        if any(not isinstance(key, str) or len(key) != 64 for key in (panel_key, token)):
+            raise ValueError("Yerel oturum geçersiz.")
+
+        connection = http.client.HTTPConnection(HOST, PORT, timeout=timeout)
+        try:
+            nonce = secrets.token_hex(16)
+            connection.request("GET", "/api/identity/" + nonce)
+            identity = connection.getresponse()
+            proof = identity.getheader("X-WakeHinge-Proof", "")
+            challenge = ("WakeHinge local identity v1:" + nonce).encode("ascii")
+            expected = hmac.new(token.encode("ascii"), challenge, hashlib.sha256).hexdigest()
+            if identity.status != 204 or not hmac.compare_digest(proof.encode(), expected.encode()):
+                raise ValueError("WakeHinge hizmeti doğrulanamadı.")
+            identity.read()
+            if not connection.sock:
+                raise ValueError("WakeHinge hizmeti doğrulanamadı.")
+
+            headers = {"X-WakeHinge-Panel": panel_key}
+            if data is None:
+                connection.request("GET", path, headers=headers)
+            else:
+                headers["Content-Type"] = "application/json"
+                connection.request("POST", path, json.dumps(data).encode(), headers=headers)
+            response = connection.getresponse()
+            result = json.loads(response.read(1_048_576))
+            if response.status != 200:
+                raise ValueError(result.get("error", "WakeHinge isteği tamamlanamadı."))
+            return result
+        finally:
+            connection.close()
+
+    def start(self):
+        try:
+            status = self.request("/api/status", timeout=0.4)
+        except (OSError, ValueError, http.client.HTTPException):
+            status = {}
+        if status.get("protocolVersion", 0) >= SERVICE_VERSION:
+            return status
+        if status.get("protecting"):
+            raise RuntimeError("Eski WakeHinge sürümünde etkin koruma var. O sürümden çıkıp uygulamayı yeniden açın.")
+
+        executable = Path(__file__).resolve().with_name("wakehinge")
+        if not executable.is_file():
+            executable = Path("/usr/bin/wakehinge")
+        if not executable.is_file():
+            raise FileNotFoundError("WakeHinge hizmet dosyası bulunamadı.")
+        if self.process is None or self.process.poll() is not None:
+            self.process = subprocess.Popen(
+                [executable, "--service", "--watch-parent"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL, start_new_session=True,
+            )
+
+        deadline = time.monotonic() + 6
+        while time.monotonic() < deadline:
+            try:
+                status = self.request("/api/status", timeout=0.4)
+            except (OSError, ValueError, http.client.HTTPException):
+                status = {}
+            if status.get("protocolVersion", 0) >= SERVICE_VERSION:
+                return status
+            if self.process.poll() is not None:
+                raise RuntimeError("Yerel hizmet kapandı. Open Book açıksa ondan çıkıp yeniden dene.")
+            time.sleep(0.15)
+        raise RuntimeError("WakeHinge hizmeti başlatılamadı.")
+
+    def stop(self):
+        stopped = False
+        try:
+            if self.request("/api/status").get("protocolVersion", 0) >= SERVICE_VERSION:
+                self.request("/api/quit", {})
+                stopped = True
+        except (OSError, ValueError, http.client.HTTPException):
+            pass
+        if self.process is not None:
+            if not stopped and self.process.poll() is None:
+                self.process.terminate()
+            self.process.wait(timeout=8)
+
+
+def make_label(text="", style=None):
+    label = Gtk.Label(label=text, xalign=0)
+    label.set_line_wrap(True)
+    if style:
+        label.get_style_context().add_class(style)
+    return label
+
+
+def make_button(text, callback):
+    button = Gtk.Button(label=text)
+    button.connect("clicked", lambda _button: callback())
+    return button
+
+
+def verified_package(status):
+    path = Path(status.get("path") or "")
+    if path.parent != Path.home() / "Downloads" / "WakeHinge" or not path.name.endswith((".deb", ".tar.gz")):
+        raise ValueError("Güncelleme paketinin yolu geçersiz.")
+    if path.is_symlink() or not path.is_file():
+        raise ValueError("İndirilen paket bulunamadı. Güncellemeleri yeniden denetleyin.")
+    digest = hashlib.sha256()
+    with path.open("rb") as package:
+        for block in iter(lambda: package.read(1024 * 1024), b""):
+            digest.update(block)
+    if not hmac.compare_digest(digest.hexdigest(), status.get("sha256", "")):
+        raise ValueError("İndirilen paket doğrulanamadı. Güncellemeleri denetleyip paketi yeniden indirin.")
+    return path
+
+
+class WakeHinge(Gtk.Application):
+    def __init__(self):
+        super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.FLAGS_NONE)
+        self.service = Service()
+        self.worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="wakehinge")
+        self.verifier = ThreadPoolExecutor(max_workers=1, thread_name_prefix="wakehinge-checksum")
+        self.window = None
+        self.refreshing = False
+        self.working = False
+        self.closing = False
+        self.syncing = False
+        self.enabled = False
+        self.connected = False
+        self.tools = None
+        self.update = {}
+        self.update_pending = False
+
+    def do_activate(self):
+        if self.window is None:
+            self.build_window()
+            self.create_tray()
+            GLib.timeout_add_seconds(2, self.refresh)
+            self.start_service()
+        self.show_window()
+
+    def do_shutdown(self):
+        self.worker.shutdown(wait=False, cancel_futures=True)
+        self.verifier.shutdown(wait=False, cancel_futures=True)
+        Gtk.Application.do_shutdown(self)
+
+    def build_window(self):
+        self.window = Gtk.ApplicationWindow(application=self, title=APP_NAME)
+        self.window.set_default_size(600, 620)
+        if PORTABLE_ICON.is_file():
+            self.window.set_icon_from_file(str(PORTABLE_ICON))
+        else:
+            self.window.set_icon_name(APP_ID)
+        self.window.connect("delete-event", self.close_window)
+
+        header = Gtk.HeaderBar(title=APP_NAME, show_close_button=True)
+        header.pack_end(make_button("Çık", self.quit_service))
+        self.window.set_titlebar(header)
+
+        scroll = Gtk.ScrolledWindow()
+        scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        self.window.add(scroll)
+        body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14, margin=24)
+        scroll.add(body)
+
+        self.state_label = make_label("Hizmete bağlanılıyor…", "title")
+        body.pack_start(self.state_label, False, False, 0)
+        self.detail_label = make_label(style="dim-label")
+        body.pack_start(self.detail_label, False, False, 0)
+        self.message = make_label()
+        self.message.set_selectable(True)
+        body.pack_start(self.message, False, False, 0)
+        self.retry_button = make_button("Yeniden bağlan", self.start_service)
+        self.retry_button.set_halign(Gtk.Align.START)
+        body.pack_start(self.retry_button, False, False, 0)
+
+        self.controls = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
+        body.pack_start(self.controls, False, False, 0)
+        timer = self.section("Koruma süresi")
+        timer_buttons = Gtk.Box(spacing=8)
+        for title, minutes in (("30 dakika", 30), ("1 saat", 60), ("4 saat", 240), ("Süresiz", 0)):
+            timer_buttons.pack_start(make_button(title, lambda minutes=minutes: self.control({"minutes": minutes})), False, False, 0)
+        self.enable_button = make_button("Korumayı aç", lambda: self.control({"enabled": not self.enabled}))
+        timer_buttons.pack_start(self.enable_button, False, False, 0)
+        timer.pack_start(timer_buttons, False, False, 0)
+
+        updates = self.section("Güncellemeler")
+        self.update_label = make_label(style="dim-label")
+        updates.pack_start(self.update_label, False, False, 0)
+        update_buttons = Gtk.Box(spacing=8)
+        self.check_button = make_button("Güncellemeleri denetle", self.check_update)
+        self.package_button = make_button("", self.update_package)
+        self.package_button.set_no_show_all(True)
+        update_buttons.pack_start(self.check_button, False, False, 0)
+        update_buttons.pack_start(self.package_button, False, False, 0)
+        updates.pack_start(update_buttons, False, False, 0)
+
+        active = self.section("Etkin AI işleri")
+        self.jobs = make_label("Etkin iş yok.", "dim-label")
+        active.pack_start(self.jobs, False, False, 0)
+
+        integrations = self.section("AI bağlantıları")
+        signal_row = Gtk.Box(spacing=12)
+        signal_row.pack_start(make_label("Yerel AI sinyallerine izin ver"), True, True, 0)
+        self.signals = Gtk.Switch(valign=Gtk.Align.CENTER)
+        self.signals.connect("notify::active", self.toggle_signals)
+        signal_row.pack_end(self.signals, False, False, 0)
+        integrations.pack_start(signal_row, False, False, 0)
+        self.tool_rows = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        integrations.pack_start(self.tool_rows, False, False, 0)
+
+        api = self.section("Yerel API")
+        api_buttons = Gtk.Box(spacing=8)
+        api_buttons.pack_start(make_button("Adresi kopyala", lambda: self.copy_api("url")), False, False, 0)
+        api_buttons.pack_start(make_button("Bağlantı anahtarını kopyala", lambda: self.copy_api("token")), False, False, 0)
+        api.pack_start(api_buttons, False, False, 0)
+
+        system = Gtk.Expander(label="Linux güç desteği")
+        self.capabilities = make_label(style="dim-label")
+        self.capabilities.set_margin_top(8)
+        system.add(self.capabilities)
+        body.pack_start(system, False, False, 0)
+        self.window.show_all()
+        self.retry_button.hide()
+        self.controls.set_sensitive(False)
+
+    def section(self, title):
+        section = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=7)
+        section.pack_start(make_label(title, "heading"), False, False, 0)
+        self.controls.pack_start(section, False, False, 0)
+        return section
+
+    def create_tray(self):
+        if PORTABLE_ICON.is_file():
+            self.tray = Gtk.StatusIcon.new_from_file(str(PORTABLE_ICON))
+        else:
+            self.tray = Gtk.StatusIcon.new_from_icon_name(APP_ID)
+        self.tray.set_title(APP_NAME)
+        self.tray.set_tooltip_text(APP_NAME)
+        self.tray.set_visible(True)
+        self.tray.connect("activate", lambda _icon: self.show_window())
+        self.tray.connect("popup-menu", self.tray_menu)
+
+    def tray_menu(self, icon, button, timestamp):
+        menu = Gtk.Menu()
+        entries = [("Paneli aç", self.show_window)]
+        if self.connected and not self.working:
+            entries.append(("Süresiz koruma", lambda: self.control({"minutes": 0})))
+            if self.enabled:
+                entries.append(("Korumayı kapat", lambda: self.control({"enabled": False})))
+            if not self.update_busy():
+                entries.append(("Güncellemeleri denetle", self.check_update))
+                if self.package_action():
+                    entries.append((self.package_action(), self.update_package))
+        entries.append(("Çık", self.quit_service))
+        for title, callback in entries:
+            item = Gtk.MenuItem(label=title)
+            item.connect("activate", lambda _item, callback=callback: callback())
+            menu.append(item)
+        menu.show_all()
+        menu.popup(None, None, Gtk.StatusIcon.position_menu, icon, button, timestamp)
+
+    def show_window(self):
+        self.window.show()
+        self.window.deiconify()
+        self.window.present()
+
+    def close_window(self, window, _event):
+        if self.tray.is_embedded():
+            window.hide()
+        else:
+            window.iconify()
+        return True
+
+    def submit(self, operation, finish, background=False, worker=None):
+        if not background and self.working:
+            return
+        if not background:
+            self.working = True
+            self.controls.set_sensitive(False)
+            self.retry_button.set_sensitive(False)
+        future = (worker or self.worker).submit(operation)
+
+        def completed():
+            if not background:
+                self.working = False
+                self.retry_button.set_sensitive(True)
+                self.controls.set_sensitive(self.connected)
+            try:
+                result = future.result()
+            except Exception as error:
+                finish(None, str(error) or "İşlem tamamlanamadı.")
+            else:
+                finish(result, None)
+            return GLib.SOURCE_REMOVE
+
+        future.add_done_callback(lambda _future: GLib.idle_add(completed))
+
+    def start_service(self):
+        self.state_label.set_text("Hizmete bağlanılıyor…")
+
+        def complete(status, error):
+            if error:
+                self.disconnected(error)
+            else:
+                self.message.set_text("")
+                self.render(status)
+                self.refresh()
+
+        self.submit(self.service.start, complete)
+
+    def refresh(self):
+        if self.connected and not self.working and not self.refreshing:
+            self.refreshing = True
+
+            def fetch():
+                status = self.service.request("/api/status")
+                if status.get("protocolVersion", 0) < SERVICE_VERSION:
+                    raise ValueError("Eski WakeHinge sürümü açık. İşler bitince o sürümden çıkıp yeniden deneyin.")
+                integration = self.service.request("/api/integration")
+                try:
+                    update = self.service.request("/api/update")
+                except (OSError, ValueError, http.client.HTTPException):
+                    update = {"state": "error", "message": "Güncelleme bilgisi alınamadı."}
+                return status, integration, update
+
+            def complete(result, error):
+                self.refreshing = False
+                if error:
+                    self.disconnected(error)
+                else:
+                    self.render(result[0])
+                    self.render_tools(result[1].get("tools", []))
+                    self.render_update(result[2])
+
+            self.submit(fetch, complete, background=True)
+        return GLib.SOURCE_CONTINUE
+
+    def disconnected(self, error):
+        self.connected = False
+        self.controls.set_sensitive(False)
+        self.retry_button.show()
+        self.state_label.set_text("WakeHinge hizmetine ulaşılamıyor.")
+        self.detail_label.set_text("")
+        self.message.set_text(error)
+
+    def render(self, status):
+        self.connected = True
+        self.controls.set_sensitive(not self.working)
+        self.retry_button.hide()
+        self.enabled = status.get("enabled", False)
+        self.syncing = True
+        self.signals.set_active(status.get("signalsAllowed", False))
+        self.syncing = False
+        self.enable_button.set_label("Korumayı kapat" if self.enabled else "Korumayı aç")
+        title = "Koruma kapalı"
+        if status.get("protecting"):
+            title = "Süresiz koruma devrede" if status.get("manualIndefinite") else "Koruma devrede"
+        elif self.enabled:
+            title = "Koruma hazır"
+        self.state_label.set_text(title)
+        self.tray.set_tooltip_text(f"{APP_NAME} · {title}")
+
+        detail = status.get("error", "")
+        until = status.get("manualUntil")
+        if until and not detail:
+            timestamp = GLib.DateTime.new_from_iso8601(until, None)
+            if timestamp:
+                detail = "Süreli koruma " + timestamp.to_local().format("%H:%M") + " saatine kadar açık."
+        self.detail_label.set_text(detail)
+        jobs = [job.get("name", "") for job in status.get("jobs", [])]
+        self.jobs.set_text("\n".join(jobs) if jobs else "Etkin iş yok.")
+        capabilities = status.get("capabilities", {})
+        self.capabilities.set_text("\n\n".join(capabilities.get(key, "") for key in ("idleSleep", "lidSleep", "shutdown")))
+
+    def package_action(self):
+        state = self.update.get("state")
+        if state == "ready":
+            return "İndirilen paketi aç"
+        if state in ("available", "error") and self.update.get("latest"):
+            return "Güncellemeyi indir"
+        return ""
+
+    def update_busy(self):
+        return self.update_pending or self.update.get("state") in ("checking", "downloading")
+
+    def render_update(self, status):
+        self.update = status
+        text = status.get("message", "")
+        if status.get("current"):
+            text = f"Yüklü sürüm {status['current']} · {text}"
+        self.update_label.set_text(text)
+        self.check_button.set_sensitive(not self.update_busy())
+        action = self.package_action()
+        self.package_button.set_label(action)
+        self.package_button.set_visible(bool(action))
+        self.package_button.set_sensitive(not self.update_busy())
+
+    def check_update(self):
+        self.show_window()
+        self.request_update("/api/update/check")
+
+    def request_update(self, path):
+        if self.update_busy() or not self.connected:
+            return
+        self.update_pending = True
+        self.render_update(self.update)
+
+        def complete(result, error):
+            self.update_pending = False
+            self.message.set_text(error or "")
+            self.render_update(result or self.update)
+
+        self.submit(lambda: self.service.request(path, {}), complete, background=True)
+
+    def update_package(self):
+        self.show_window()
+        if not self.package_action() or self.update_busy() or not self.connected:
+            return
+        if self.update.get("state") != "ready":
+            self.request_update("/api/update/download")
+            return
+
+        download = self.update
+        self.update_pending = True
+        self.render_update(download)
+        self.submit(lambda: verified_package(download), self.open_package, background=True, worker=self.verifier)
+
+    def open_package(self, path, error):
+        self.update_pending = False
+        self.render_update(self.update)
+        if self.closing:
+            return
+        if error:
+            self.message.set_text(error)
+            return
+        try:
+            Gtk.show_uri_on_window(self.window, path.as_uri(), Gtk.get_current_event_time())
+        except GLib.Error:
+            self.message.set_text(f"Paket açılamadı. Dosya yöneticisinden açabilirsiniz: {path}")
+            return
+        if path.suffix == ".deb":
+            self.message.set_text("Paketi yazılım yükleyicisinde kurun. İşiniz bitince WakeHinge’i yeniden açın.")
+        else:
+            self.message.set_text("İşiniz bitince WakeHinge’den çıkın. Arşivi uygulama klasörüne çıkarıp wakehinge-gtk dosyasını açın.")
+
+    def render_tools(self, tools):
+        if tools == self.tools:
+            return
+        self.tools = tools
+        for row in self.tool_rows.get_children():
+            self.tool_rows.remove(row)
+        for tool in tools:
+            row = Gtk.Box(spacing=12)
+            row.pack_start(make_label(tool["label"]), True, True, 0)
+            connected = tool.get("connected", False)
+            available = tool.get("available", False)
+            title = "Bağlantıyı kes" if connected else "Bağla" if available else "Kurulu değil"
+            action = make_button(title, lambda tool=tool, connected=connected: self.connect_tool(tool["id"], connected))
+            action.set_sensitive(connected or available)
+            row.pack_end(action, False, False, 0)
+            self.tool_rows.pack_start(row, False, False, 0)
+        self.tool_rows.show_all()
+
+    def control(self, data):
+        def complete(status, error):
+            if error:
+                self.message.set_text(error)
+                self.refresh()
+            else:
+                self.message.set_text("")
+                self.render(status)
+
+        self.submit(lambda: self.service.request("/api/control", data), complete)
+
+    def toggle_signals(self, switch, _property):
+        if not self.syncing:
+            self.control({"signalsAllowed": switch.get_active()})
+
+    def connect_tool(self, tool, disconnect):
+        def complete(result, error):
+            self.message.set_text(error or result.get("message", ""))
+            self.refresh()
+
+        self.submit(lambda: self.service.request("/api/connect", {"tool": tool, "disconnect": disconnect}), complete)
+
+    def copy_api(self, field):
+        def complete(result, error):
+            if error:
+                self.message.set_text(error)
+            else:
+                Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).set_text(result[field], -1)
+                self.message.set_text("Bağlantı anahtarı kopyalandı." if field == "token" else "API adresi kopyalandı.")
+
+        path = "/api/integration?token=1" if field == "token" else "/api/integration"
+        self.submit(lambda: self.service.request(path), complete)
+
+    def quit_service(self):
+        if self.working or self.closing:
+            return
+        self.closing = True
+
+        def complete(_result, error):
+            if error:
+                self.closing = False
+                self.show_window()
+                self.message.set_text(error)
+            else:
+                self.tray.set_visible(False)
+                self.quit()
+
+        self.submit(self.service.stop, complete)
+
+
+if __name__ == "__main__":
+    GLib.set_application_name(APP_NAME)
+    raise SystemExit(WakeHinge().run(sys.argv))

@@ -1,0 +1,22 @@
+title = "WakeHinge secret and local path checks"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "wakehinge-session-credential"
+description = "WakeHinge local API or panel credential"
+regex = '''(?i)["']?(?:panelkey|token|x-wakehinge-panel|x-open-book-panel)["']?\s*[:=]\s*["']?([0-9a-f]{64})\b'''
+secretGroup = 1
+
+[[rules]]
+id = "wakehinge-bearer-credential"
+description = "WakeHinge connector bearer credential"
+regex = '''(?i)\bBearer[ \t]+([0-9a-f]{64})\b'''
+secretGroup = 1
+
+[[rules]]
+id = "personal-home-directory"
+description = "Absolute home directory containing an account name"
+regex = '''(?i)(?:^|[\s"'(=\x60]|file://)(?:/(?:users|home)/|[a-z]:(?:/|\\{1,2})users(?:/|\\{1,2}))([a-z0-9][a-z0-9._-]{0,63})'''
+secretGroup = 1

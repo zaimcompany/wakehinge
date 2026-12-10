@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="$lang">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#073a39">
+  <title>$title</title>
+  <meta name="description" content="$description">
+  <link rel="canonical" href="$canonical">
+  <link rel="alternate" hreflang="en" href="https://zaimcompany.github.io/wakehinge/">
+  <link rel="alternate" hreflang="tr" href="https://zaimcompany.github.io/wakehinge/tr/">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="$title">
+  <meta property="og:description" content="$description">
+  <meta property="og:url" content="$canonical">
+  <meta property="og:image" content="https://zaimcompany.github.io/wakehinge/assets/social-preview.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" type="image/webp" href="${base}assets/icon.webp">
+  <link rel="stylesheet" href="${base}assets/style.css">
+  <script src="${base}assets/releases.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#main">$skip</a>
+  <header class="shell header">
+    <a class="brand" href="$home"><img src="${base}assets/icon.webp" width="38" height="38" alt="">WakeHinge</a>
+    <nav aria-label="$navigation">
+      <a href="#downloads">$downloads</a>
+      <a class="nav-code" href="https://github.com/zaimcompany/wakehinge">GitHub</a>
+      <a class="language" href="$alternate" lang="$other_lang" hreflang="$other_lang">$other_name</a>
+    </nav>
+  </header>
+  <main id="main">
+    <section class="hero">
+      <img class="hero-art" src="${base}assets/laptop.webp" width="1536" height="1024" alt="" fetchpriority="high">
+      <div class="shell hero-inner">
+        <div class="hero-copy">
+          <h1>$headline</h1>
+          <p>$intro</p>
+          <a class="button" href="#downloads">$choose</a>
+        </div>
+      </div>
+    </section>
+    <div class="platform-strip">
+      <div class="shell strip-inner"><span>macOS <i>·</i> Windows <i>·</i> Linux</span><span>$license</span></div>
+    </div>
+    <section class="shell overview" aria-labelledby="control-title">
+      <div class="guide">
+        <h2 id="control-title">$control_heading</h2>
+        <div class="guide-item"><h3>$timer_title</h3><p>$timer_copy</p></div>
+        <div class="guide-item"><h3>$hook_title</h3><p>$hook_copy</p></div>
+        <div class="guide-item"><h3>$lid_title</h3><p>$lid_copy</p></div>
+      </div>
+      <figure>
+        <a href="${base}assets/macos-panel.png"><img src="${base}assets/macos-panel.png" alt="$panel_alt" width="1152" height="1392" loading="lazy"></a>
+        <figcaption>$caption</figcaption>
+      </figure>
+    </section>
+    <section id="downloads" class="downloads" aria-labelledby="download-title" data-release-template="$release_template" data-no-release="$no_release">
+      <div class="shell download-grid">
+        <div class="download-lead">
+          <h2 id="download-title">$download_heading</h2>
+          <p id="release-status">$release_fallback</p>
+          <a class="text-link" href="https://github.com/zaimcompany/wakehinge/releases">$all_releases</a>
+        </div>
+        <div class="systems">
+          <details>
+            <summary><span>macOS</span><small>Apple silicon · Intel</small></summary>
+            <div class="instructions"><p>$mac_help</p><p class="packages"><a data-asset="-macos-arm64.zip" hidden>Apple silicon (ZIP)</a><a data-asset="-macos-amd64.zip" hidden>Intel (ZIP)</a></p></div>
+          </details>
+          <details>
+            <summary><span>Windows</span><small>x64 · Arm64</small></summary>
+            <div class="instructions"><p>$windows_help</p><p class="packages"><a data-asset="-windows-amd64.zip" hidden>x64 (ZIP)</a><a data-asset="-windows-arm64.zip" hidden>Arm64 (ZIP)</a></p></div>
+          </details>
+          <details>
+            <summary><span>Linux</span><small>DEB · tar.gz</small></summary>
+            <div class="instructions"><p>$linux_help</p><p class="packages"><a data-asset="_amd64.deb" hidden>x64 (DEB)</a><a data-asset="_arm64.deb" hidden>Arm64 (DEB)</a><a data-asset="-linux-amd64.tar.gz" hidden>x64 (tar.gz)</a><a data-asset="-linux-arm64.tar.gz" hidden>Arm64 (tar.gz)</a></p></div>
+          </details>
+        </div>
+      </div>
+    </section>
+  </main>
+  <footer class="shell">
+    <span>WakeHinge <i>/</i> ZAIM.COMPANY</span>
+    <div><a href="https://github.com/zaimcompany/wakehinge/blob/main/$readme">$guide_link</a><a href="https://github.com/zaimcompany/wakehinge/blob/main/LICENSE">$license_link</a></div>
+  </footer>
+</body>
+</html>

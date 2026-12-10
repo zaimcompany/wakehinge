@@ -1,0 +1,8 @@
+* text=auto
+*.sh text eol=lf
+.githooks/* text eol=lf
+scripts/linux-desktop/wakehinge-gtk text eol=lf
+*.png binary
+*.ico binary
+*.icns binary
+*.syso binary

@@ -1,0 +1,133 @@
+name: CI
+
+on:
+  push:
+    branches: ['**']
+    tags-ignore: ['v[0-9]+.[0-9]+.[0-9]+'] # Release calls this workflow for version tags.
+  pull_request:
+  workflow_call:
+    outputs:
+      commit:
+        description: Commit used to build the packages
+        value: ${{ jobs.package.outputs.commit }}
+
+permissions:
+  contents: read
+
+jobs:
+  secret-scan:
+    name: Scan complete Git history
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Run Gitleaks with redacted output
+        shell: bash
+        run: |
+          archive="$RUNNER_TEMP/gitleaks-linux.tar.gz"
+          curl --fail --silent --show-error --location --retry 3 --proto '=https' \
+            https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz -o "$archive"
+          echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  $archive" | sha256sum --check --strict
+          tar -xzf "$archive" -C "$RUNNER_TEMP" gitleaks
+          "$RUNNER_TEMP/gitleaks" git --redact=100 --no-banner --log-opts="--all --full-history -m" .
+
+  package:
+    name: Build and inspect release packages
+    needs: secret-scan
+    runs-on: macos-15
+    timeout-minutes: 25
+    outputs:
+      commit: ${{ steps.build.outputs.commit }}
+      version: ${{ steps.build.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+          cache: false
+      - name: Install Debian packaging tools
+        run: command -v dpkg-deb >/dev/null || brew install dpkg
+      - name: Build both architectures for all three systems
+        id: build
+        shell: bash
+        run: |
+          VERSION=$(cat cmd/wakehinge/VERSION)
+          export VERSION
+          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$GITHUB_REF_NAME" != "v$VERSION" ]]; then
+            echo "Release tag $GITHUB_REF_NAME must match v$VERSION from cmd/wakehinge/VERSION." >&2
+            exit 1
+          fi
+          SOURCE_DATE_EPOCH=$(git show -s --format=%ct HEAD)
+          export SOURCE_DATE_EPOCH
+          ./scripts/build-release.sh
+          python3 scripts/verify-release.py "$VERSION" dist
+          upload_dir=$(mktemp -d "$RUNNER_TEMP/wakehinge-upload.XXXXXXXX")
+          while read -r _ package; do
+            cp "dist/$package" "$upload_dir/"
+          done < dist/SHA256SUMS
+          cp dist/SHA256SUMS "$upload_dir/"
+          echo "upload_dir=$upload_dir" >> "$GITHUB_OUTPUT"
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+      - name: Upload verified packages
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packages
+          path: ${{ steps.build.outputs.upload_dir }}
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+          overwrite: true
+
+  native:
+    name: Native tests (${{ matrix.os }})
+    needs: package
+    env:
+      EXPECTED_VERSION: ${{ needs.package.outputs.version }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+          cache: false
+      - run: go vet ./...
+      - if: runner.os != 'Windows'
+        run: go test -race ./...
+      - if: runner.os == 'Windows'
+        run: go test ./...
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages
+          path: dist
+      - name: Launch Debian package in a virtual display
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ./dist/*_amd64.deb xvfb xauth dbus-x11
+          xvfb-run -a dbus-run-session -- python3 scripts/verify-release-launch.py /usr/bin/wakehinge "$EXPECTED_VERSION"
+      - name: Launch the macOS application bundle
+        if: runner.os == 'macOS'
+        run: |
+          unzip -q dist/*-macos-arm64.zip -d "$RUNNER_TEMP/native"
+          xcrun swiftc scripts/macos-desktop/tests/main.swift scripts/macos-desktop/UpdateInstaller.swift -o "$RUNNER_TEMP/check-updater"
+          "$RUNNER_TEMP/check-updater" dist/*-macos-arm64.zip "$EXPECTED_VERSION"
+          python3 scripts/verify-release-launch.py "$RUNNER_TEMP/native/WakeHinge.app/Contents/MacOS/launch-wakehinge" "$EXPECTED_VERSION"
+      - name: Launch the Windows desktop executable
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Expand-Archive -Path (Get-Item dist/*-windows-amd64.zip) -DestinationPath "$env:RUNNER_TEMP/native"
+          python scripts/verify-release-launch.py "$env:RUNNER_TEMP/native/WakeHinge.exe" "$env:EXPECTED_VERSION"
