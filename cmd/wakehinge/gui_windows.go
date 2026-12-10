@@ -11,6 +11,7 @@ import (
 	"time"
 	"unsafe"
 
+	"github.com/zaimcompany/wakehinge/internal/aiprompt"
 	"github.com/zaimcompany/wakehinge/internal/power"
 	"github.com/zaimcompany/wakehinge/internal/update"
 )
@@ -31,15 +32,23 @@ const (
 	winUpdateCheck
 	winUpdatePackage
 	winExit
+	winEnglish
+	winTurkish
+	winLanguageLabel
+	winJobsTitle
+	winToolsTitle
+	winLidHint
+	winCopyPrompt
 )
 
 type winDesktop struct {
+	language                                   desktopLanguage
 	window, instance, trayIcon, restartMessage uintptr
 	trayPresent, modernTray                    bool
 	children                                   map[int]uintptr
 	statusLabel, jobsLabel, feedbackLabel      uintptr
 	updateLabel                                uintptr
-	requests                                   chan func(desktopClient) winReply
+	requests                                   chan func() winReply
 	results                                    chan winReply
 	done                                       chan struct{}
 	worker                                     *exec.Cmd
@@ -54,6 +63,7 @@ type winDesktop struct {
 }
 
 type winReply struct {
+	language     desktopLanguage
 	status       *power.Status
 	integration  *desktopIntegration
 	update       *update.Status
@@ -72,18 +82,20 @@ func runDesktop() error {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 
+	lang := winLanguage()
 	className := winText("WakeHingeDesktopWindow")
 	mutex, _, err := winCreateMutex.Call(0, 0, uintptr(unsafe.Pointer(winText(`Local\WakeHingeDesktop`))))
 	if mutex == 0 {
-		return fmt.Errorf("WakeHinge oturumu başlatılamadı: %w", err)
+		return fmt.Errorf(lang.text("Could not start WakeHinge: %w", "WakeHinge oturumu başlatılamadı: %w"), err)
 	}
 	defer syscall.CloseHandle(syscall.Handle(mutex))
 	if errors.Is(err, syscall.ERROR_ALREADY_EXISTS) {
-		return winFindExistingWindow(className)
+		return winFindExistingWindow(className, lang)
 	}
 
 	d := &winDesktop{
-		children: make(map[int]uintptr), requests: make(chan func(desktopClient) winReply, 16),
+		language: lang,
+		children: make(map[int]uintptr), requests: make(chan func() winReply, 16),
 		results: make(chan winReply, 16), done: make(chan struct{}),
 	}
 	activeWindowsDesktop = d
@@ -99,7 +111,7 @@ func runDesktop() error {
 	d.trayAdd()
 	defer d.trayRemove()
 
-	d.worker, err = winStartService()
+	d.worker, err = winStartService(lang)
 	if err != nil {
 		return err
 	}
@@ -121,7 +133,7 @@ func runDesktop() error {
 		result, _, err := winGetMessage.Call(uintptr(unsafe.Pointer(&message)), 0, 0, 0)
 		switch int32(result) {
 		case -1:
-			return fmt.Errorf("Windows pencere olayları okunamadı: %w", err)
+			return fmt.Errorf(d.language.text("Could not process Windows events: %w", "Windows pencere olayları okunamadı: %w"), err)
 		case 0:
 			return nil
 		}
@@ -180,38 +192,94 @@ func (d *winDesktop) child(class, text string, id, x, y, width, height int, styl
 }
 
 func (d *winDesktop) createControls() error {
-	d.statusLabel = d.child("STATIC", "WakeHinge başlatılıyor…", 0, 18, 18, 498, 38, 0)
-	d.child("BUTTON", "30 dakika", winThirty, 18, 61, 80, 31, winTabStop)
-	d.child("BUTTON", "1 saat", winSixty, 106, 61, 80, 31, winTabStop)
-	d.child("BUTTON", "4 saat", winFourHours, 194, 61, 80, 31, winTabStop)
-	d.child("BUTTON", "Süresiz", winIndefinite, 282, 61, 80, 31, winTabStop)
-	d.child("BUTTON", "Korumayı kapat", winEnable, 370, 61, 148, 31, winTabStop)
-	d.child("BUTTON", "AI sinyallerine izin ver", winSignals, 18, 107, 270, 22, winTabStop|3)
-	d.child("STATIC", "Çalışan işler", 0, 18, 144, 240, 19, 0)
+	d.statusLabel = d.child("STATIC", "", 0, 18, 18, 498, 38, 0)
+	d.child("BUTTON", "", winThirty, 18, 61, 80, 31, winTabStop)
+	d.child("BUTTON", "", winSixty, 106, 61, 80, 31, winTabStop)
+	d.child("BUTTON", "", winFourHours, 194, 61, 80, 31, winTabStop)
+	d.child("BUTTON", "", winIndefinite, 282, 61, 80, 31, winTabStop)
+	d.child("BUTTON", "", winEnable, 370, 61, 148, 31, winTabStop)
+	d.child("BUTTON", "", winSignals, 18, 107, 270, 22, winTabStop|3)
+	d.child("STATIC", "", winJobsTitle, 18, 144, 240, 19, 0)
 	const readOnlyMultiline = 0x00a00804 // WS_BORDER | WS_VSCROLL | ES_READONLY | ES_MULTILINE
 	d.jobsLabel = d.child("EDIT", "", 0, 18, 166, 500, 88, winTabStop|readOnlyMultiline)
-	d.child("STATIC", "AI araçları", 0, 18, 272, 240, 19, 0)
+	d.child("STATIC", "", winToolsTitle, 18, 272, 240, 19, 0)
 	d.child("BUTTON", "Codex", winCodex, 18, 296, 158, 29, winTabStop)
 	d.child("BUTTON", "Claude Code", winClaude, 189, 296, 158, 29, winTabStop)
 	d.child("BUTTON", "Gemini CLI", winGemini, 360, 296, 158, 29, winTabStop)
-	d.child("BUTTON", "Yerel API anahtarını kopyala", winCopyToken, 18, 340, 237, 31, winTabStop)
-	d.child("BUTTON", "Windows kapak ayarı", winPower, 267, 340, 251, 31, winTabStop)
-	d.child("STATIC", "Kapak kapandığında çalışmak için Windows’ta “Hiçbir şey yapma” seçeneğini seçin.", 0, 18, 385, 500, 31, 0)
+	d.child("BUTTON", "", winCopyToken, 18, 340, 237, 31, winTabStop)
+	d.child("BUTTON", "", winCopyPrompt, 267, 340, 251, 31, winTabStop)
+	d.child("BUTTON", "", winPower, 18, 379, 169, 31, winTabStop)
+	d.child("STATIC", "", winLidHint, 202, 379, 316, 40, 0)
 	d.updateLabel = d.child("STATIC", "", 0, 18, 419, 500, 35, 0)
-	d.child("BUTTON", "Güncellemeleri denetle", winUpdateCheck, 18, 458, 187, 30, winTabStop)
+	d.child("BUTTON", "", winUpdateCheck, 18, 458, 187, 30, winTabStop)
 	d.child("BUTTON", "", winUpdatePackage, 214, 458, 202, 30, winTabStop)
 	d.feedbackLabel = d.child("STATIC", "", 0, 18, 497, 500, 36, 0)
-	d.child("BUTTON", "Uygulamadan çık", winExit, 354, 536, 164, 31, winTabStop)
+	d.child("STATIC", "", winLanguageLabel, 18, 544, 74, 21, 0)
+	const radio = 0x00000009 // BS_AUTORADIOBUTTON
+	const group = 0x00020000 // WS_GROUP
+	d.child("BUTTON", "English", winEnglish, 95, 536, 84, 31, winTabStop|group|radio)
+	d.child("BUTTON", "Türkçe", winTurkish, 182, 536, 86, 31, winTabStop|radio)
+	d.child("BUTTON", "", winExit, 354, 536, 164, 31, winTabStop|group)
 	if d.statusLabel == 0 || d.jobsLabel == 0 || d.feedbackLabel == 0 || d.updateLabel == 0 {
-		return errors.New("WakeHinge pencere alanları oluşturulamadı.")
+		return errors.New(d.language.text("Could not create the WakeHinge window controls.", "WakeHinge pencere alanları oluşturulamadı."))
 	}
 	for _, control := range d.children {
 		if control == 0 {
-			return errors.New("WakeHinge pencere düğmeleri oluşturulamadı.")
+			return errors.New(d.language.text("Could not create the WakeHinge window buttons.", "WakeHinge pencere düğmeleri oluşturulamadı."))
 		}
 	}
+	d.setLocalCaptions()
 	d.updateControls()
 	return nil
+}
+
+var winControlCaptions = map[int][2]string{
+	winThirty:        {"30 minutes", "30 dakika"},
+	winSixty:         {"1 hour", "1 saat"},
+	winFourHours:     {"4 hours", "4 saat"},
+	winIndefinite:    {"Indefinite", "Süresiz"},
+	winSignals:       {"Allow local AI signals", "AI sinyallerine izin ver"},
+	winJobsTitle:     {"Active jobs", "Çalışan işler"},
+	winToolsTitle:    {"AI tools", "AI araçları"},
+	winCopyToken:     {"Copy local API key", "Yerel API anahtarını kopyala"},
+	winCopyPrompt:    {"Copy AI prompt", "Yapay zekâ için istemi kopyala"},
+	winPower:         {"Windows lid settings", "Windows kapak ayarı"},
+	winLidHint:       {"To keep working with the lid closed, set the Windows lid action to “Do nothing”.", "Kapak kapandığında çalışmak için Windows’ta “Hiçbir şey yapma” seçeneğini seçin."},
+	winUpdateCheck:   {"Check for updates", "Güncellemeleri denetle"},
+	winExit:          {"Quit WakeHinge", "Uygulamadan çık"},
+	winLanguageLabel: {"Language", "Dil"},
+}
+
+func (d *winDesktop) caption(id int) string {
+	pair := winControlCaptions[id]
+	return d.language.text(pair[0], pair[1])
+}
+
+func (d *winDesktop) setLocalCaptions() {
+	for id := range winControlCaptions {
+		winSetWindowText(d.children[id], d.caption(id))
+	}
+	winSendMessage.Call(d.children[winEnglish], winCheckState, winBool(d.language == desktopEnglish), 0)
+	winSendMessage.Call(d.children[winTurkish], winCheckState, winBool(d.language == desktopTurkish), 0)
+}
+
+func (d *winDesktop) changeLanguage(lang desktopLanguage) {
+	if lang == d.language {
+		return
+	}
+	d.language = lang
+	d.setLocalCaptions()
+	// The next request retrieves these service-supplied descriptions in the
+	// selected language. User-defined job names stay unchanged.
+	d.statusError = ""
+	d.status.Error = ""
+	d.update.Message = ""
+	winSetWindowText(d.feedbackLabel, "")
+	d.updateControls()
+	if err := winSaveLanguage(lang); err != nil {
+		winSetWindowText(d.feedbackLabel, lang.text("Language changed for this session but the preference could not be saved.", "Dil bu oturum için değişti ancak tercih kaydedilemedi."))
+	}
+	d.refresh()
 }
 
 func windowsDesktopProc(window, message, wParam, lParam uintptr) uintptr {
@@ -266,6 +334,10 @@ func (d *winDesktop) command(id int) {
 		return
 	}
 	switch id {
+	case winEnglish:
+		d.changeLanguage(desktopEnglish)
+	case winTurkish:
+		d.changeLanguage(desktopTurkish)
 	case winDetails:
 		d.open()
 	case winThirty, winSixty, winFourHours, winIndefinite:
@@ -295,13 +367,19 @@ func (d *winDesktop) command(id int) {
 				break
 			}
 		}
+	case winCopyPrompt:
+		if err := winCopyText(d.window, aiprompt.Text(string(d.language))); err != nil {
+			winSetWindowText(d.feedbackLabel, d.language.text("Could not copy the AI prompt to the clipboard.", "Yapay zekâ istemi panoya kopyalanamadı."))
+		} else {
+			winSetWindowText(d.feedbackLabel, d.language.text("AI prompt copied to the clipboard.", "Yapay zekâ istemi panoya kopyalandı."))
+		}
 	case winCopyToken:
 		d.enqueue(func(client desktopClient) winReply {
 			integration, err := client.Integration(true)
 			return winReply{token: integration.Token, err: err}
 		})
 	case winPower:
-		if err := winPowerOptions(d.window); err != nil {
+		if err := winPowerOptions(d.window, d.language); err != nil {
 			winAlert(d.window, err.Error(), 0x10)
 		}
 	case winUpdateCheck, winUpdatePackage:
@@ -309,12 +387,12 @@ func (d *winDesktop) command(id int) {
 			return
 		}
 		if id == winUpdatePackage && d.update.State == "ready" {
-			download := d.update
+			download, lang := d.update, d.language
 			d.updatePending = true
 			d.updateControls()
 			go func() {
-				err := winVerifyUpdate(download.Path, download.SHA256)
-				d.deliver(winReply{updateAction: true, packagePath: download.Path, err: err})
+				err := winVerifyUpdate(download.Path, download.SHA256, lang)
+				d.deliver(winReply{language: lang, updateAction: true, packagePath: download.Path, err: err})
 			}()
 			return
 		}
@@ -333,7 +411,7 @@ func (d *winDesktop) command(id int) {
 	case winExit:
 		d.closing = true
 		d.updateControls()
-		winSetWindowText(d.feedbackLabel, "Uygulama kapatılıyor…")
+		winSetWindowText(d.feedbackLabel, d.language.text("Quitting WakeHinge…", "Uygulama kapatılıyor…"))
 		if !d.enqueue(d.quit) {
 			d.closing = false
 			d.updateControls()
@@ -346,7 +424,7 @@ func (d *winDesktop) quit(client desktopClient) winReply {
 	if err == nil && status.ProtocolVersion >= power.ProtocolVersion {
 		err = client.Quit()
 	} else {
-		err = errors.New("Uyumlu WakeHinge hizmeti bulunamadı.")
+		err = errors.New(client.language.text("A compatible WakeHinge service was not found.", "Uyumlu WakeHinge hizmeti bulunamadı."))
 	}
 	if err != nil {
 		select {
@@ -386,7 +464,7 @@ func (d *winDesktop) refresh() {
 		status, err := client.Status()
 		result := winReply{refresh: true, err: err}
 		if err == nil && status.ProtocolVersion < power.ProtocolVersion {
-			result.err = errors.New("Eski WakeHinge sürümü açık. İşler bitince o sürümden çıkıp yeniden deneyin.")
+			result.err = errors.New(client.language.text("An older WakeHinge is running. Quit it when your jobs finish and try again.", "Eski WakeHinge sürümü açık. İşler bitince o sürümden çıkıp yeniden deneyin."))
 			return result
 		}
 		if err == nil {
@@ -403,23 +481,27 @@ func (d *winDesktop) refresh() {
 }
 
 func (d *winDesktop) enqueue(request func(desktopClient) winReply) bool {
+	lang := d.language
 	select {
-	case d.requests <- request:
+	case d.requests <- func() winReply {
+		reply := request(desktopClient{language: lang})
+		reply.language = lang
+		return reply
+	}:
 		return true
 	default:
-		winSetWindowText(d.feedbackLabel, "Önceki Windows isteği tamamlanıyor.")
+		winSetWindowText(d.feedbackLabel, d.language.text("Waiting for the previous request to finish.", "Önceki Windows isteği tamamlanıyor."))
 		return false
 	}
 }
 
 func (d *winDesktop) doRequests() {
-	client := desktopClient{}
 	for {
 		select {
 		case <-d.done:
 			return
 		case request := <-d.requests:
-			d.deliver(request(client))
+			d.deliver(request())
 		}
 	}
 }
@@ -433,8 +515,26 @@ func (d *winDesktop) deliver(reply winReply) {
 }
 
 func (d *winDesktop) apply(reply winReply) {
+	staleLanguage := reply.language != d.language
 	if reply.refresh {
 		d.refreshing = false
+		if staleLanguage {
+			d.refresh()
+			return
+		}
+	}
+	if staleLanguage {
+		// Apply completed actions exactly once, without restoring stale labels.
+		reply.feedback = ""
+		if reply.status != nil {
+			reply.status.Error = ""
+		}
+		if reply.update != nil {
+			reply.update.Message = ""
+		}
+		if reply.err != nil {
+			reply.err = errors.New(d.language.text("The previous request failed. Try again.", "Önceki istek tamamlanamadı. Yeniden deneyin."))
+		}
 	}
 	if reply.status != nil {
 		d.status = *reply.status
@@ -448,13 +548,13 @@ func (d *winDesktop) apply(reply winReply) {
 		d.updatePending = false
 	}
 	if reply.packagePath != "" && reply.err == nil && !d.closing {
-		reply.err = winOpenUpdate(d.window, reply.packagePath)
-		reply.feedback = "İşiniz bitince WakeHinge’den çıkın. ZIP’i uygulama klasörüne çıkarıp WakeHinge.exe’yi yeniden açın."
+		reply.err = winOpenUpdate(d.window, reply.packagePath, d.language)
+		reply.feedback = d.language.text("When you finish your work, quit WakeHinge, extract the ZIP into its folder and reopen WakeHinge.exe.", "İşiniz bitince WakeHinge’den çıkın. ZIP’i uygulama klasörüne çıkarıp WakeHinge.exe’yi yeniden açın.")
 	}
 	if reply.update != nil {
 		d.update = *reply.update
 	} else if reply.refresh {
-		d.update = update.Status{State: "error", Message: "Güncelleme bilgisi alınamadı."}
+		d.update = update.Status{State: "error", Message: d.language.text("Could not retrieve update information.", "Güncelleme bilgisi alınamadı.")}
 	}
 	if reply.quit {
 		if reply.err == nil {
@@ -462,13 +562,13 @@ func (d *winDesktop) apply(reply winReply) {
 			return
 		}
 		d.closing = false
-		winAlert(d.window, "Arka plan işlemi kapatılamadı.\n"+reply.err.Error(), 0x10)
+		winAlert(d.window, d.language.text("Could not stop the background service.\n", "Arka plan işlemi kapatılamadı.\n")+reply.err.Error(), 0x10)
 	}
 	if reply.token != "" {
 		if err := winCopyText(d.window, reply.token); err != nil {
-			reply.err = fmt.Errorf("Yerel API anahtarı kopyalanamadı: %w", err)
+			reply.err = fmt.Errorf(d.language.text("Could not copy the local API key: %w", "Yerel API anahtarı kopyalanamadı: %w"), err)
 		} else {
-			reply.feedback = "Yerel API anahtarı panoya kopyalandı. Adres " + d.integration.URL
+			reply.feedback = d.language.text("Local API key copied to the clipboard. Address: ", "Yerel API anahtarı panoya kopyalandı. Adres ") + d.integration.URL
 		}
 	}
 	if reply.err != nil && !reply.refresh {
@@ -480,7 +580,7 @@ func (d *winDesktop) apply(reply winReply) {
 		d.ready = false
 		select {
 		case <-d.workerDone:
-			d.statusError = reply.err.Error() + " Open Book açıksa ondan çıkıp WakeHinge’i yeniden açın."
+			d.statusError = reply.err.Error() + d.language.text(" If Open Book is running, quit it and reopen WakeHinge.", " Open Book açıksa ondan çıkıp WakeHinge’i yeniden açın.")
 		default:
 		}
 	}
@@ -492,21 +592,21 @@ func (d *winDesktop) summary() string {
 	case d.statusError != "":
 		return d.statusError
 	case !d.ready:
-		return "Arka plan işlemine bağlanılıyor…"
+		return d.language.text("Connecting to the background service…", "Arka plan işlemine bağlanılıyor…")
 	case d.status.Protecting:
 		if d.status.ManualIndefinite {
-			return "Süresiz koruma etkin."
+			return d.language.text("Indefinite protection is active.", "Süresiz koruma etkin.")
 		}
 		if d.status.ManualUntil != nil {
-			return "Koruma etkin. Süreli koruma " + d.status.ManualUntil.Local().Format("15:04") + " saatinde biter."
+			return fmt.Sprintf(d.language.text("Protection active until %s.", "Koruma etkin. Süreli koruma %s saatinde biter."), d.status.ManualUntil.Local().Format("15:04"))
 		}
-		return "Koruma etkin. AI işleri çalışıyor."
+		return d.language.text("Protection is active. AI jobs are running.", "Koruma etkin. AI işleri çalışıyor.")
 	case !d.status.Enabled:
-		return "Koruma kapalı."
+		return d.language.text("Protection is off.", "Koruma kapalı.")
 	case d.status.Error != "":
-		return "Koruma başlatılamadı. " + d.status.Error
+		return d.language.text("Could not start protection. ", "Koruma başlatılamadı. ") + d.status.Error
 	default:
-		return "Hazır. AI işi veya süreli koruma bekleniyor."
+		return d.language.text("Ready. Waiting for an AI job or a manual session.", "Hazır. AI işi veya süreli koruma bekleniyor.")
 	}
 }
 
@@ -518,7 +618,7 @@ func (d *winDesktop) updateControls() {
 		jobs = append(jobs, job.Name)
 	}
 	if len(jobs) == 0 {
-		jobs = append(jobs, "Henüz etkin bir AI işi yok.")
+		jobs = append(jobs, d.language.text("No active AI jobs.", "Henüz etkin bir AI işi yok."))
 	}
 	jobsText := strings.Join(jobs, "\r\n")
 	if jobsText != d.jobsText {
@@ -526,9 +626,9 @@ func (d *winDesktop) updateControls() {
 		d.jobsText = jobsText
 	}
 	if d.status.Enabled {
-		winSetWindowText(d.children[winEnable], "Korumayı kapat")
+		winSetWindowText(d.children[winEnable], d.language.text("Turn protection off", "Korumayı kapat"))
 	} else {
-		winSetWindowText(d.children[winEnable], "Korumayı aç")
+		winSetWindowText(d.children[winEnable], d.language.text("Turn protection on", "Korumayı aç"))
 	}
 	checked := winBool(d.status.SignalsAllowed)
 	winSendMessage.Call(d.children[winSignals], winCheckState, checked, 0)
@@ -544,9 +644,9 @@ func (d *winDesktop) updateControls() {
 		if !known {
 			continue
 		}
-		label := tool.Label + " bağla"
+		label := fmt.Sprintf(d.language.text("Connect %s", "%s bağla"), tool.Label)
 		if tool.Connected {
-			label = tool.Label + " bağlantısını kes"
+			label = fmt.Sprintf(d.language.text("Disconnect %s", "%s bağlantısını kes"), tool.Label)
 		}
 		winSetWindowText(d.children[id], label)
 		winEnableWindow.Call(d.children[id], winBool(d.ready && !d.closing && (tool.Available || tool.Connected)))
@@ -554,7 +654,10 @@ func (d *winDesktop) updateControls() {
 	winEnableWindow.Call(d.children[winExit], winBool(!d.closing))
 	updateSummary := d.update.Message
 	if d.update.Current != "" {
-		updateSummary = "Yüklü sürüm " + d.update.Current + " · " + updateSummary
+		updateSummary = fmt.Sprintf(d.language.text("Installed version %s", "Yüklü sürüm %s"), d.update.Current)
+		if d.update.Message != "" {
+			updateSummary += " · " + d.update.Message
+		}
 	}
 	winSetWindowText(d.updateLabel, updateSummary)
 	updateEnabled := d.ready && !d.closing && !d.updateBusy()
@@ -569,11 +672,11 @@ func (d *winDesktop) updateControls() {
 	winEnableWindow.Call(d.children[winUpdatePackage], winBool(updateEnabled && label != ""))
 	if d.trayPresent {
 		data := d.trayData(4 | 0x80)
-		tip := "WakeHinge · Bekliyor"
+		tip := d.language.text("WakeHinge · Waiting", "WakeHinge · Bekliyor")
 		if d.status.Protecting {
-			tip = "WakeHinge · Koruma etkin"
+			tip = d.language.text("WakeHinge · Protection active", "WakeHinge · Koruma etkin")
 		} else if d.ready && !d.status.Enabled {
-			tip = "WakeHinge · Koruma kapalı"
+			tip = d.language.text("WakeHinge · Protection off", "WakeHinge · Koruma kapalı")
 		}
 		text, _ := syscall.UTF16FromString(tip)
 		copy(data.tip[:], text)
@@ -589,10 +692,10 @@ func (d *winDesktop) packageAction() string {
 	switch d.update.State {
 	case "available", "error":
 		if d.update.Latest != "" {
-			return "Güncellemeyi indir"
+			return d.language.text("Download update", "Güncellemeyi indir")
 		}
 	case "ready":
-		return "İndirilen paketi aç"
+		return d.language.text("Open downloaded package", "İndirilen paketi aç")
 	}
 	return ""
 }
@@ -657,31 +760,34 @@ func (d *winDesktop) trayMenu(position winPoint) {
 		if !enabled {
 			flags = 1 // MF_GRAYED
 		}
-		if id == winSignals && d.status.SignalsAllowed {
+		if (id == winSignals && d.status.SignalsAllowed) || (id == winEnglish && d.language == desktopEnglish) || (id == winTurkish && d.language == desktopTurkish) {
 			flags |= 8 // MF_CHECKED
 		}
 		winAppendMenu.Call(menu, flags, uintptr(id), uintptr(unsafe.Pointer(winText(text))))
 	}
-	item(winDetails, "WakeHinge’i aç", true)
+	item(winDetails, d.language.text("Open WakeHinge", "WakeHinge’i aç"), true)
 	winAppendMenu.Call(menu, 0x0800, 0, 0) // MF_SEPARATOR
 	ready := d.ready && !d.closing
-	item(winThirty, "30 dakika koru", ready)
-	item(winSixty, "1 saat koru", ready)
-	item(winFourHours, "4 saat koru", ready)
-	item(winIndefinite, "Süresiz koru", ready)
+	item(winThirty, d.language.text("Protect for 30 minutes", "30 dakika koru"), ready)
+	item(winSixty, d.language.text("Protect for 1 hour", "1 saat koru"), ready)
+	item(winFourHours, d.language.text("Protect for 4 hours", "4 saat koru"), ready)
+	item(winIndefinite, d.language.text("Protect indefinitely", "Süresiz koru"), ready)
 	if d.status.Enabled {
-		item(winEnable, "Korumayı kapat", ready)
+		item(winEnable, d.language.text("Turn protection off", "Korumayı kapat"), ready)
 	} else {
-		item(winEnable, "Korumayı aç", ready)
+		item(winEnable, d.language.text("Turn protection on", "Korumayı aç"), ready)
 	}
-	item(winSignals, "AI sinyallerine izin ver", ready)
+	item(winSignals, d.caption(winSignals), ready)
 	winAppendMenu.Call(menu, 0x0800, 0, 0)
-	item(winUpdateCheck, "Güncellemeleri denetle", ready && !d.updateBusy())
+	item(winUpdateCheck, d.caption(winUpdateCheck), ready && !d.updateBusy())
 	if label := d.packageAction(); label != "" {
 		item(winUpdatePackage, label, ready && !d.updateBusy())
 	}
 	winAppendMenu.Call(menu, 0x0800, 0, 0)
-	item(winExit, "Uygulamadan çık", !d.closing)
+	item(winEnglish, "English", !d.closing)
+	item(winTurkish, "Türkçe", !d.closing)
+	winAppendMenu.Call(menu, 0x0800, 0, 0)
+	item(winExit, d.caption(winExit), !d.closing)
 	winSetFocus.Call(d.window)
 	chosen, _, _ := winTrackMenu.Call(menu, 0x0102, uintptr(position.x), uintptr(position.y), 0, d.window, 0)
 	winPostMessage.Call(d.window, winNull, 0, 0)

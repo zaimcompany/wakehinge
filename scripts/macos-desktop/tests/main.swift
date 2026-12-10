@@ -7,6 +7,20 @@ func require(_ condition: @autoclosure () throws -> Bool, _ message: String) thr
     if try !condition() { throw InstallFailure(message) }
 }
 
+func checkLanguagePreferences() throws {
+    let suite = "com.zaimcompany.wakehinge.tests." + UUID().uuidString
+    let defaults = UserDefaults(suiteName: suite)!
+    defer { defaults.removePersistentDomain(forName: suite) }
+    try require(AppLanguage.current(defaults: defaults, preferred: ["tr-TR"]) == .turkish, "Turkish system language was ignored")
+    try require(AppLanguage.current(defaults: defaults, preferred: ["fr-FR", "tr"]) == .english, "Unsupported system language should default to English")
+    AppLanguage.turkish.save(in: defaults)
+    try require(AppLanguage.current(defaults: UserDefaults(suiteName: suite)!, preferred: ["en-US"]) == .turkish, "Saved Turkish choice was lost")
+    AppLanguage.english.save(in: defaults)
+    try require(AppLanguage.current(defaults: defaults, preferred: ["tr-TR"]) == .english, "English choice did not override the system language")
+}
+
+try checkLanguagePreferences()
+
 let fm = FileManager.default
 guard CommandLine.arguments.count == 3 else { fatalError("Expected a macOS release ZIP and version") }
 let zip = URL(fileURLWithPath: CommandLine.arguments[1])

@@ -9,17 +9,17 @@ WakeHinge keeps your computer awake for local AI work. It runs in a native windo
 - **Debian or Ubuntu.** Open the `.deb` in your software installer. Start WakeHinge from the application menu.
 - **Other Linux distributions with systemd.** Extract the complete archive into a folder and open `wakehinge-gtk`. The launcher needs Python 3, GTK 3 and the PyGObject GTK bindings.
 
-The desktop controls are in Turkish. Pick a duration or **Süresiz** (until stopped). On macOS, select **Başlat** to start. On Windows and Linux, selecting a duration starts it immediately. Use **Korumayı kapat** to stop protection.
+Use the language selector in the panel to switch between English and Turkish. Pick a duration or **Indefinite**. On macOS, select **Start** to start. On Windows and Linux, selecting a duration starts it immediately. Use **Turn protection off** to stop protection.
 
 ## Close the lid
 
-- **macOS.** Enable **Kapak kapalıyken korumaya izin ver**, approve the administrator prompt and wait for **Kapak koruması etkin** before closing the lid. macOS can keep the screen locked while work continues.
-- **Windows.** Open **Windows kapak ayarı** in WakeHinge. Set the lid-close action to **Do nothing** for the power sources you use.
+- **macOS.** Enable **Allow closed-lid protection**, approve the administrator prompt and wait for **Closed-lid protection is active** before closing the lid. macOS can keep the screen locked while work continues.
+- **Windows.** Open **Windows lid settings** in WakeHinge. Set the lid-close action to **Do nothing** for the power sources you use.
 - **Linux.** WakeHinge requests a lid inhibitor from systemd-logind. Your desktop environment and system policy also affect what happens when the lid closes.
 
 ## Updates
 
-Open **Güncellemeleri denetle** in the panel to check for a stable GitHub release. WakeHinge also checks at launch and daily. Choose **Güncellemeyi indir** to download the package for your device. WakeHinge checks its SHA-256 digest before offering installation. On macOS, use **Yükle ve yeniden aç** when your work is finished. On Windows and Linux the panel opens the downloaded package for you to finish installation.
+Open **Check for updates** in the panel to check for a stable GitHub release. WakeHinge also checks at launch and daily. Choose **Download update** to download the package for your device. WakeHinge checks its SHA-256 digest before offering installation. On macOS, use **Install and reopen** when your work is finished. On Windows and Linux the panel opens the downloaded package for you to finish installation.
 
 ## Guides and source
 

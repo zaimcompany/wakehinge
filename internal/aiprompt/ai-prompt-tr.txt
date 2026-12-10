@@ -1,0 +1,5 @@
+Bilgisayarımı uyanık tutmak için WakeHinge kullanıyorum. Görevim şu: [yapılacak işi yaz].
+
+Kullandığın yerel araç zaten WakeHinge’e bağlıysa görevi normal şekilde yürüt. Araç, iş başladığında ve bittiğinde kancaları aracılığıyla sinyal gönderir. Bunun yerine kullanmaya yetkili olduğun bir yerel WakeHinge API bağlantın varsa tek bir görev oluştur, çalışırken yenile ve iş tamamlandığında, hata verdiğinde veya iptal edildiğinde o görevi sonlandır. Korumayı kapatırsam bu tercihime uy.
+
+Bu sohbetten WakeHinge’e sinyal gönderemiyorsan işe başlamadan söyle ki manuel korumayı başlatabileyim. Benden sohbete API anahtarı yapıştırmamı isteme. Korumanın etkin olduğunu ancak doğrulayabiliyorsan söyle.

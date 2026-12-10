@@ -2,9 +2,11 @@
 
 # WakeHinge
 
+[English](README.md) · [Türkçe](README.tr.md)
+
 Bilgisayarının başından kalktığında da yapay zekâ görevlerin çalışmaya devam etsin. WakeHinge, macOS, Windows ve Linux için ücretsiz, açık kaynaklı bir masaüstü uygulamasıdır. Koruma süresini kendin seçebilir veya kullandığın aracı bağlayarak iş başladığında bilgisayarı uyanık tutmasını sağlayabilirsin.
 
-**[GitHub sürümleri](https://github.com/zaimcompany/wakehinge/releases)** · [Web sitesi](https://zaimcompany.github.io/wakehinge/tr/) · [English](README.md) · [MIT lisansı](LICENSE)
+**[GitHub sürümleri](https://github.com/zaimcompany/wakehinge/releases)** · [Web sitesi](https://zaimcompany.github.io/wakehinge/tr/) · [MIT lisansı](LICENSE)
 
 ## Kurulum
 
@@ -29,6 +31,8 @@ WakeHinge açıldığında ve çalıştığı sürece günde bir kez GitHub’da
 
 ## Korumayı başlat
 
+Paneldeki dil seçicisinden Türkçe veya İngilizceyi seçebilirsin. WakeHinge tercihini hatırlar.
+
 1. **30 dakika**, **1 saat**, **4 saat** veya **Süresiz** seç. macOS’ta **Başlat** düğmesine bas. Windows ve Linux’ta süreyi seçtiğin anda koruma başlar. Süresiz koruma, sen durdurana veya uygulamadan çıkana kadar devam eder.
 2. Dizüstünün kapağını kapatacaksan aşağıda işletim sistemine ait satıra bak. Mac’te kapağı kapatmadan önce panelde **Kapak koruması etkin** yazısını bekle.
 3. Paneli kapatabilirsin. Yeniden açmak için macOS’ta menü çubuğundaki, Windows’ta bildirim alanındaki simgeyi veya Linux’ta uygulamalar menüsünü kullan. **Korumayı kapat** düğmesi korumayı durdurur. Uygulamadan çıkmak da korumayı sonlandırır.
@@ -52,6 +56,18 @@ Panelde **Claude Code**, **Codex** veya **Gemini CLI** satırındaki **Bağla** 
 Koruma açıkken yerel yapay zekâ sinyallerine izin ver. Bağlanan araç, kendi adını, iş olayını ve yerel oturum kimliğini bilgisayarındaki WakeHinge uygulamasına iletir. Codex varsa tur kimliğini de iletir. İstem ve yanıt içerikleri bu isteklere eklenmez. Bitiş sinyali gelmezse koruma son başlangıç veya etkinlik sinyalinden iki saat sonra sona erer. Yapay zekâ sinyallerini kapattığında araçlardan gelen istekler temizlenir, manuel koruman devam eder. Bir araca ait kancaları kaldırmak için panelden bağlantısını kes.
 
 Normal ChatGPT, Claude veya Gemini sohbetleri ya da kanca desteği olmayan bir araç için manuel koruma başlatabilirsin.
+
+### Yapay zekâ asistanına gönderebileceğin istem
+
+**Yapay zekâ bağlantıları** bölümünde **Yapay zekâ için istemi kopyala** düğmesine bas. Metni sohbetine yapıştır ve köşeli parantezli alanı kendi görevinle değiştir. Aşağıdaki metni de kopyalayabilirsin.
+
+```text
+Bilgisayarımı uyanık tutmak için WakeHinge kullanıyorum. Görevim şu: [yapılacak işi yaz].
+
+Kullandığın yerel araç zaten WakeHinge’e bağlıysa görevi normal şekilde yürüt. Araç, iş başladığında ve bittiğinde kancaları aracılığıyla sinyal gönderir. Bunun yerine kullanmaya yetkili olduğun bir yerel WakeHinge API bağlantın varsa tek bir görev oluştur, çalışırken yenile ve iş tamamlandığında, hata verdiğinde veya iptal edildiğinde o görevi sonlandır. Korumayı kapatırsam bu tercihime uy.
+
+Bu sohbetten WakeHinge’e sinyal gönderemiyorsan işe başlamadan söyle ki manuel korumayı başlatabileyim. Benden sohbete API anahtarı yapıştırmamı isteme. Korumanın etkin olduğunu ancak doğrulayabiliyorsan söyle.
+```
 
 ### Kendi uygulamanı bağla
 

@@ -106,20 +106,24 @@ package_macos() {
     bundle="$mac_stage/WakeHinge.app"
     mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources"
     cp "$stage/WakeHinge.icns" "$bundle/Contents/Resources/WakeHinge.icns"
-    cp "$stage/THIRD-PARTY-NOTICES.txt" "$bundle/Contents/Resources/"
+    cp "$stage/THIRD-PARTY-NOTICES.txt" internal/aiprompt/ai-prompt-*.txt "$bundle/Contents/Resources/"
     build darwin "$arch" "$bundle/Contents/MacOS/wakehinge"
     case "$arch" in
         amd64) swift_arch=x86_64 ;;
         arm64) swift_arch=arm64 ;;
     esac
     xcrun swiftc -O -target "$swift_arch-apple-macos13.0" \
-        scripts/macos-desktop/main.swift scripts/macos-desktop/UpdateInstaller.swift \
+        scripts/macos-desktop/main.swift scripts/macos-desktop/Language.swift scripts/macos-desktop/UpdateInstaller.swift \
         -o "$bundle/Contents/MacOS/launch-wakehinge"
     cat > "$bundle/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>en</string>
+    <key>CFBundleLocalizations</key>
+    <array><string>en</string><string>tr</string></array>
     <key>CFBundleDisplayName</key>
     <string>WakeHinge</string>
     <key>CFBundleExecutable</key>
@@ -162,13 +166,14 @@ package_linux() {
     cp LICENSE "$linux_stage/"
     cp "$stage/THIRD-PARTY-NOTICES.txt" "$linux_stage/"
     cp scripts/package-readme.md "$linux_stage/README.md"
+    cp internal/aiprompt/ai-prompt-*.txt "$linux_stage/"
     install -m 0755 scripts/linux-desktop/wakehinge-gtk "$linux_stage/wakehinge-gtk"
     install -m 0644 "$stage/icons/256.png" "$linux_stage/wakehinge.png"
     find "$linux_stage" -exec touch -t "$archive_time" {} +
     if tar --version | grep -q 'GNU tar'; then
-        tar --format=ustar --owner=0 --group=0 -cf "$linux_stage.tar" -C "$linux_stage" wakehinge wakehinge-gtk wakehinge.png LICENSE README.md THIRD-PARTY-NOTICES.txt
+        tar --format=ustar --owner=0 --group=0 -cf "$linux_stage.tar" -C "$linux_stage" wakehinge wakehinge-gtk wakehinge.png ai-prompt-en.txt ai-prompt-tr.txt LICENSE README.md THIRD-PARTY-NOTICES.txt
     else
-        tar --format=ustar --uid 0 --gid 0 --uname root --gname root -cf "$linux_stage.tar" -C "$linux_stage" wakehinge wakehinge-gtk wakehinge.png LICENSE README.md THIRD-PARTY-NOTICES.txt
+        tar --format=ustar --uid 0 --gid 0 --uname root --gname root -cf "$linux_stage.tar" -C "$linux_stage" wakehinge wakehinge-gtk wakehinge.png ai-prompt-en.txt ai-prompt-tr.txt LICENSE README.md THIRD-PARTY-NOTICES.txt
     fi
     gzip -n -c "$linux_stage.tar" > "$artifacts/wakehinge-$version-linux-$arch.tar.gz"
 
@@ -177,6 +182,8 @@ package_linux() {
         "$deb_stage/usr/share/doc/wakehinge"
     install -m 0755 "$linux_stage/wakehinge" "$deb_stage/usr/bin/wakehinge"
     install -m 0755 scripts/linux-desktop/wakehinge-gtk "$deb_stage/usr/bin/wakehinge-gtk"
+    mkdir -p "$deb_stage/usr/share/wakehinge"
+    install -m 0644 internal/aiprompt/ai-prompt-*.txt "$deb_stage/usr/share/wakehinge/"
     install -m 0644 LICENSE "$deb_stage/usr/share/doc/wakehinge/copyright"
     install -m 0644 "$stage/THIRD-PARTY-NOTICES.txt" "$deb_stage/usr/share/doc/wakehinge/"
     install -m 0644 scripts/package-readme.md "$deb_stage/usr/share/doc/wakehinge/README.md"

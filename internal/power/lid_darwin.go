@@ -43,7 +43,7 @@ func createLidMode() lidMode {
 	return &darwinLid{LidStatus: LidStatus{LidProtectionAvailable: true}}
 }
 
-func (l *darwinLid) Enable(allowed bool) {
+func (l *darwinLid) Enable(allowed bool, language string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
@@ -74,7 +74,7 @@ func (l *darwinLid) Enable(allowed bool) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	l.cancel = cancel
-	go l.authorize(ctx, dir)
+	go l.authorize(ctx, dir, language)
 }
 
 func lidGuardCommand(dir string, pid int) string {
@@ -85,11 +85,15 @@ func lidGuardCommand(dir string, pid int) string {
 		quote(lidSupervisor), quote(lidGuard), quote(dir), pid)
 }
 
-func (l *darwinLid) authorize(ctx context.Context, dir string) {
+func (l *darwinLid) authorize(ctx context.Context, dir, language string) {
+	prompt := "WakeHinge kapak kapalıyken uyku korumasını etkinleştirmek istiyor."
+	if language == "en" {
+		prompt = "WakeHinge wants to keep your Mac awake while the lid is closed."
+	}
 	const script = `on run argv
-do shell script (item 1 of argv) with prompt "WakeHinge kapak kapalıyken uyku korumasını etkinleştirmek istiyor." with administrator privileges
+do shell script (item 1 of argv) with prompt (item 2 of argv) with administrator privileges
 end run`
-	cmd := exec.CommandContext(ctx, "/usr/bin/osascript", "-e", script, "--", lidGuardCommand(dir, os.Getpid()))
+	cmd := exec.CommandContext(ctx, "/usr/bin/osascript", "-e", script, "--", lidGuardCommand(dir, os.Getpid()), prompt)
 	cmd.WaitDelay = 3 * time.Second
 	out, err := cmd.CombinedOutput()
 
@@ -231,5 +235,5 @@ func (l *darwinLid) Snapshot() LidStatus {
 }
 
 func (l *darwinLid) Close() {
-	l.Enable(false)
+	l.Enable(false, "")
 }

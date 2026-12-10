@@ -59,6 +59,8 @@ func New(m *power.Manager, updates updateSource, address, panelKey, token, execu
 	mux.HandleFunc("POST /api/events", p.forConnector(p.whileRunning(p.hookEvent)))
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Language", responseLanguage(r.Header.Get("Accept-Language")))
+		w.Header().Set("Vary", "Accept-Language")
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -140,7 +142,7 @@ func (p *panel) control(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if action.LidProtection != nil {
-		status, err := p.power.SetLidProtection(*action.LidProtection)
+		status, err := p.power.SetLidProtection(*action.LidProtection, w.Header().Get("Content-Language"))
 		if err != nil {
 			writeError(w, http.StatusConflict, err.Error())
 			return
@@ -358,5 +360,5 @@ func writeError(w http.ResponseWriter, code int, msg string) {
 func writeJSON(w http.ResponseWriter, code int, value any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(code)
-	_ = json.NewEncoder(w).Encode(value)
+	_ = json.NewEncoder(w).Encode(localizedResponse(w, value))
 }

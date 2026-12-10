@@ -13,7 +13,23 @@ import (
 	"github.com/zaimcompany/wakehinge/internal/update"
 )
 
-type desktopClient struct{}
+type desktopLanguage string
+
+const (
+	desktopEnglish desktopLanguage = "en"
+	desktopTurkish desktopLanguage = "tr"
+)
+
+func (l desktopLanguage) text(english, turkish string) string {
+	if l == desktopTurkish {
+		return turkish
+	}
+	return english
+}
+
+type desktopClient struct {
+	language desktopLanguage
+}
 
 type desktopIntegration struct {
 	URL   string            `json:"url"`
@@ -21,56 +37,56 @@ type desktopIntegration struct {
 	Tools []connectors.Tool `json:"tools"`
 }
 
-func (desktopClient) Status() (power.Status, error) {
+func (c desktopClient) Status() (power.Status, error) {
 	var status power.Status
-	err := desktopRequest("GET", "/api/status", nil, &status)
+	err := c.request("GET", "/api/status", nil, &status)
 	return status, err
 }
 
-func (desktopClient) Control(action map[string]any) (power.Status, error) {
+func (c desktopClient) Control(action map[string]any) (power.Status, error) {
 	var status power.Status
-	err := desktopRequest("POST", "/api/control", action, &status)
+	err := c.request("POST", "/api/control", action, &status)
 	return status, err
 }
 
-func (desktopClient) Integration(showToken bool) (desktopIntegration, error) {
+func (c desktopClient) Integration(showToken bool) (desktopIntegration, error) {
 	var result desktopIntegration
 	path := "/api/integration"
 	if showToken {
 		path += "?token=1"
 	}
-	err := desktopRequest("GET", path, nil, &result)
+	err := c.request("GET", path, nil, &result)
 	return result, err
 }
 
-func (desktopClient) Connect(id string, disconnect bool) (string, error) {
+func (c desktopClient) Connect(id string, disconnect bool) (string, error) {
 	var result struct {
 		Message string `json:"message"`
 	}
-	err := desktopRequest("POST", "/api/connect", map[string]any{"tool": id, "disconnect": disconnect}, &result)
+	err := c.request("POST", "/api/connect", map[string]any{"tool": id, "disconnect": disconnect}, &result)
 	return result.Message, err
 }
 
-func (desktopClient) Quit() error {
-	return desktopRequest("POST", "/api/quit", nil, nil)
+func (c desktopClient) Quit() error {
+	return c.request("POST", "/api/quit", nil, nil)
 }
 
-func (desktopClient) Update(method, path string) (*update.Status, error) {
+func (c desktopClient) Update(method, path string) (*update.Status, error) {
 	var result update.Status
-	if err := desktopRequest(method, path, nil, &result); err != nil {
+	if err := c.request(method, path, nil, &result); err != nil {
 		return nil, err
 	}
 	return &result, nil
 }
 
-func desktopRequest(method, path string, input, output any) error {
+func (c desktopClient) request(method, path string, input, output any) error {
 	dir, err := dataDir()
 	if err != nil {
-		return err
+		return errors.New(c.language.text("Could not locate the settings folder.", "Kullanıcı ayar dizini bulunamadı."))
 	}
 	var current session
 	if err := readJSON(filepath.Join(dir, "session.json"), &current); err != nil || !isCurrentPeer(current.Token) {
-		return errors.New("WakeHinge arka plan hizmetine bağlanılamadı.")
+		return errors.New(c.language.text("Could not connect to the WakeHinge background service.", "WakeHinge arka plan hizmetine bağlanılamadı."))
 	}
 	var body io.Reader
 	if input != nil {
@@ -84,13 +100,16 @@ func desktopRequest(method, path string, input, output any) error {
 	if err != nil {
 		return err
 	}
+	if c.language != "" {
+		req.Header.Set("Accept-Language", string(c.language))
+	}
 	req.Header.Set("X-WakeHinge-Panel", current.PanelKey)
 	if input != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
 	response, err := client.Do(req)
 	if err != nil {
-		return err
+		return errors.New(c.language.text("The background service did not respond. Try again.", "Arka plan hizmetinden yanıt alınamadı. Yeniden deneyin."))
 	}
 	defer response.Body.Close()
 	decoder := json.NewDecoder(io.LimitReader(response.Body, 1<<20))
@@ -101,10 +120,12 @@ func desktopRequest(method, path string, input, output any) error {
 		if decoder.Decode(&failure) == nil && failure.Error != "" {
 			return errors.New(failure.Error)
 		}
-		return errors.New("WakeHinge isteği tamamlanamadı.")
+		return errors.New(c.language.text("WakeHinge could not complete the request.", "WakeHinge isteği tamamlanamadı."))
 	}
 	if output != nil {
-		return decoder.Decode(output)
+		if err := decoder.Decode(output); err != nil {
+			return errors.New(c.language.text("The background service returned an unreadable response.", "Arka plan hizmetinden gelen yanıt okunamadı."))
+		}
 	}
 	return nil
 }

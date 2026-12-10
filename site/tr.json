@@ -16,7 +16,7 @@
   "lid_title": "Kapağı kapat",
   "lid_copy": "Mac’te kapak korumasını aç ve yönetici istemini onayla. Windows’ta kapak eylemini “Hiçbir şey yapma” olarak ayarla. Linux’ta systemd kullanılır, masaüstünün güç ayarını da değiştirmen gerekebilir. Ekranın yine kilitlenebilir.",
   "panel_alt": "WakeHinge’in macOS panelinde manuel koruma, kapak ayarı, yapay zekâ bağlantıları ve güncellemeler",
-  "caption": "WakeHinge’in macOS’taki Türkçe masaüstü paneli.",
+  "caption": "Türkçe seçiliyken macOS paneli.",
   "download_heading": "WakeHinge’i indir.",
   "release_template": "Son kararlı sürüm · {version}",
   "no_release": "İlk herkese açık sürüm hazırlanıyor. Paketler yayımlandığında burada görünecek.",
@@ -26,5 +26,6 @@
   "windows_help": "ZIP’i kalıcı bir klasöre çıkar ve WakeHinge.exe’yi aç. Intel ve AMD işlemciler için x64 paketini seç. Windows bilinmeyen yayıncı uyarısı gösterebilir.",
   "linux_help": "Debian veya Ubuntu’da DEB paketini yazılım yükleyiciyle aç. systemd kullanan diğer masaüstlerinde tar.gz arşivini çıkar ve wakehinge-gtk dosyasını çalıştır. Taşınabilir paket Python 3, PyGObject ve GTK 3 gerektirir.",
   "guide_link": "Kullanım kılavuzu",
-  "license_link": "MIT lisansı"
+  "license_link": "MIT lisansı",
+  "panel_image": "macos-panel.png"
 }

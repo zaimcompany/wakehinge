@@ -39,12 +39,24 @@ def verify_notices(contents, package):
             contents.endswith(supplement), f"Missing third-party notices: {package}")
 
 
+def prompts():
+    directory = Path(__file__).resolve().parents[1] / "internal/aiprompt"
+    for language, readme in (("en", "README.md"), ("tr", "README.tr.md")):
+        name = f"ai-prompt-{language}.txt"
+        content = (directory / name).read_bytes()
+        require(content.decode("utf-8") in (directory.parents[1] / readme).read_text(encoding="utf-8"),
+                f"Prompt differs from the published guide: {name}")
+        yield name, content
+
+
 def verify_macos(path, version, arch):
     with tempfile.TemporaryDirectory() as temp:
         subprocess.run(["unzip", "-q", str(path), "-d", temp], check=True)
         bundle = Path(temp) / "WakeHinge.app"
         contents = bundle / "Contents"
         verify_notices((contents / "Resources" / NOTICES).read_bytes(), path.name)
+        for name, content in prompts():
+            require((contents / "Resources" / name).read_bytes() == content, f"Invalid prompt: {name}")
         info = plistlib.loads((contents / "Info.plist").read_bytes())
         require(info["CFBundleShortVersionString"] == version, f"Wrong bundle version: {path.name}")
         icon = contents / "Resources" / info["CFBundleIconFile"]
@@ -60,6 +72,8 @@ def verify_windows(path, arch):
     with zipfile.ZipFile(path) as archive:
         verify_notices(archive.read(NOTICES), path.name)
         exe = archive.read("WakeHinge.exe")
+    for name, content in prompts():
+        require(content in exe, f"Missing embedded {name} in {path.name}")
     pe = struct.unpack_from("<I", exe, 0x3C)[0]
     require(exe[pe:pe + 4] == b"PE\0\0", f"Invalid executable: {path.name}")
     machine, sections = struct.unpack_from("<HH", exe, pe + 4)
@@ -77,6 +91,8 @@ def verify_linux(dist, version, arch):
         for program in ("wakehinge", "wakehinge-gtk"):
             require(archive.getmember(program).mode & 0o111, f"Missing executable permission: {program}")
         require(archive.getmember("wakehinge.png").size > 0, f"Missing Linux icon: {tarball.name}")
+        for name, content in prompts():
+            require(archive.extractfile(name).read() == content, f"Invalid {name} in {tarball.name}")
         header = archive.extractfile("wakehinge").read(20)
         require(header[:4] == b"\x7fELF" and struct.unpack_from("<H", header, 18)[0] == {"amd64": 62, "arm64": 183}[arch],
                 f"Wrong Linux executable: {tarball.name}")
@@ -89,6 +105,8 @@ def verify_linux(dist, version, arch):
     payload = subprocess.check_output(["ar", "-p", str(deb), "data.tar.gz"])
     with tarfile.open(fileobj=io.BytesIO(payload), mode="r:gz") as archive:
         verify_notices(archive.extractfile("./usr/share/doc/wakehinge/" + NOTICES).read(), deb.name)
+        for name, content in prompts():
+            require(archive.extractfile("./usr/share/wakehinge/" + name).read() == content, f"Invalid {name} in {deb.name}")
         for name in ("./usr/bin/wakehinge", "./usr/bin/wakehinge-gtk", "./usr/share/applications/com.zaimcompany.wakehinge.desktop",
                      "./usr/share/icons/hicolor/256x256/apps/com.zaimcompany.wakehinge.png"):
             require(archive.getmember(name).size > 0, f"Missing {name} in {deb.name}")

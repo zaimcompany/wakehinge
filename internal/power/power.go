@@ -106,14 +106,14 @@ func (m *Manager) SetEnabled(enabled bool) Status {
 	return m.status()
 }
 
-func (m *Manager) SetLidProtection(enabled bool) (Status, error) {
+func (m *Manager) SetLidProtection(enabled bool, language string) (Status, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	if m.lid == nil {
 		return m.status(), errors.New("Bu cihazda uygulamadan kapak koruması ayarlanamıyor.")
 	}
-	m.lid.Enable(enabled)
+	m.lid.Enable(enabled, language)
 	return m.status(), nil
 }
 

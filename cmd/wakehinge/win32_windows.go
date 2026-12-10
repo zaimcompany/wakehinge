@@ -39,6 +39,7 @@ var (
 	winKernel  = syscall.NewLazyDLL("kernel32.dll")
 	winGDI32   = syscall.NewLazyDLL("gdi32.dll")
 
+	winDefaultUILanguage  = winKernel.NewProc("GetUserDefaultUILanguage")
 	winCreateMutex        = winKernel.NewProc("CreateMutexW")
 	winGetModule          = winKernel.NewProc("GetModuleHandleW")
 	winRegisterClass      = winUser32.NewProc("RegisterClassW")
@@ -164,7 +165,7 @@ func winAlert(window uintptr, message string, flags uintptr) {
 	winMessageBox.Call(window, uintptr(unsafe.Pointer(winText(message))), uintptr(unsafe.Pointer(winText("WakeHinge"))), flags)
 }
 
-func winStartService() (*exec.Cmd, error) {
+func winStartService(lang desktopLanguage) (*exec.Cmd, error) {
 	executable, err := os.Executable()
 	if err != nil {
 		return nil, err
@@ -172,7 +173,7 @@ func winStartService() (*exec.Cmd, error) {
 	worker := exec.Command(executable, "--service")
 	worker.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
 	if err := worker.Start(); err != nil {
-		return nil, fmt.Errorf("WakeHinge arka plan işlemi başlatılamadı: %w", err)
+		return nil, fmt.Errorf(lang.text("Could not start the WakeHinge background service: %w", "WakeHinge arka plan işlemi başlatılamadı: %w"), err)
 	}
 	return worker, nil
 }
@@ -206,7 +207,7 @@ func winServiceJob(worker *exec.Cmd) syscall.Handle {
 	return release
 }
 
-func winFindExistingWindow(className *uint16) error {
+func winFindExistingWindow(className *uint16, lang desktopLanguage) error {
 	for range 40 {
 		window, _, _ := winFindWindow.Call(uintptr(unsafe.Pointer(className)), 0)
 		if window != 0 {
@@ -220,7 +221,7 @@ func winFindExistingWindow(className *uint16) error {
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	return errors.New("Açık WakeHinge penceresine ulaşılamadı.")
+	return errors.New(lang.text("Could not reach the running WakeHinge window.", "Açık WakeHinge penceresine ulaşılamadı."))
 }
 
 func winCopyText(window uintptr, text string) error {
@@ -261,11 +262,11 @@ func winCopyText(window uintptr, text string) error {
 	return nil
 }
 
-func winPowerOptions(window uintptr) error {
+func winPowerOptions(window uintptr, lang desktopLanguage) error {
 	var directory [260]uint16
 	length, _, err := winGetSystemDirectory.Call(uintptr(unsafe.Pointer(&directory[0])), uintptr(len(directory)))
 	if length == 0 || length >= uintptr(len(directory)) {
-		return fmt.Errorf("Windows sistem klasörü bulunamadı: %w", err)
+		return fmt.Errorf(lang.text("Could not locate the Windows system folder: %w", "Windows sistem klasörü bulunamadı: %w"), err)
 	}
 	controlPanel := filepath.Join(syscall.UTF16ToString(directory[:length]), "control.exe")
 	result, _, _ := winShellExecute.Call(window, 0,
@@ -273,38 +274,38 @@ func winPowerOptions(window uintptr) error {
 		uintptr(unsafe.Pointer(winText("/name Microsoft.PowerOptions /page pageGlobalSettings"))),
 		0, 1)
 	if result <= 32 {
-		return errors.New("Windows Güç Seçenekleri açılamadı.")
+		return errors.New(lang.text("Could not open Windows Power Options.", "Windows Güç Seçenekleri açılamadı."))
 	}
 	return nil
 }
 
-func winVerifyUpdate(path, digest string) error {
+func winVerifyUpdate(path, digest string, lang desktopLanguage) error {
 	home, err := os.UserHomeDir()
 	if err != nil || !strings.EqualFold(filepath.Dir(path), filepath.Join(home, "Downloads", "WakeHinge")) ||
 		!strings.EqualFold(filepath.Ext(path), ".zip") {
-		return errors.New("Güncelleme paketinin yolu geçersiz.")
+		return errors.New(lang.text("The update package path is invalid.", "Güncelleme paketinin yolu geçersiz."))
 	}
 	info, err := os.Lstat(path)
 	if err != nil || !info.Mode().IsRegular() {
-		return errors.New("İndirilen ZIP bulunamadı. Güncellemeleri yeniden denetleyin.")
+		return errors.New(lang.text("The downloaded ZIP was not found. Check for updates again.", "İndirilen ZIP bulunamadı. Güncellemeleri yeniden denetleyin."))
 	}
 	file, err := os.Open(path)
 	if err != nil {
-		return errors.New("İndirilen ZIP okunamadı.")
+		return errors.New(lang.text("Could not read the downloaded ZIP.", "İndirilen ZIP okunamadı."))
 	}
 	defer file.Close()
 	hash := sha256.New()
 	if _, err := io.Copy(hash, file); err != nil || !strings.EqualFold(hex.EncodeToString(hash.Sum(nil)), digest) {
-		return errors.New("İndirilen ZIP doğrulanamadı. Güncellemeleri denetleyip paketi yeniden indirin.")
+		return errors.New(lang.text("The downloaded ZIP could not be verified. Check for updates and download it again.", "İndirilen ZIP doğrulanamadı. Güncellemeleri denetleyip paketi yeniden indirin."))
 	}
 	return nil
 }
 
-func winOpenUpdate(window uintptr, path string) error {
+func winOpenUpdate(window uintptr, path string, lang desktopLanguage) error {
 	result, _, _ := winShellExecute.Call(window, uintptr(unsafe.Pointer(winText("open"))),
 		uintptr(unsafe.Pointer(winText(path))), 0, 0, 1)
 	if result <= 32 {
-		return fmt.Errorf("ZIP açılamadı. Paketi Dosya Gezgini’nde açabilirsiniz: %s", path)
+		return fmt.Errorf(lang.text("Could not open the ZIP. Open this package in File Explorer: %s", "ZIP açılamadı. Paketi Dosya Gezgini’nde açabilirsiniz: %s"), path)
 	}
 	return nil
 }

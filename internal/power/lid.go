@@ -10,7 +10,7 @@ type LidStatus struct {
 }
 
 type lidMode interface {
-	Enable(bool)
+	Enable(bool, string)
 	Update(protecting bool)
 	Snapshot() LidStatus
 	Close()

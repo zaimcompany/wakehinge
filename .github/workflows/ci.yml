@@ -117,12 +117,13 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y ./dist/*_amd64.deb xvfb xauth dbus-x11
+          xvfb-run -a dbus-run-session -- /usr/bin/python3 scripts/linux-desktop/tests/language.py /usr/bin/wakehinge-gtk
           xvfb-run -a dbus-run-session -- python3 scripts/verify-release-launch.py /usr/bin/wakehinge "$EXPECTED_VERSION"
       - name: Launch the macOS application bundle
         if: runner.os == 'macOS'
         run: |
           unzip -q dist/*-macos-arm64.zip -d "$RUNNER_TEMP/native"
-          xcrun swiftc scripts/macos-desktop/tests/main.swift scripts/macos-desktop/UpdateInstaller.swift -o "$RUNNER_TEMP/check-updater"
+          xcrun swiftc scripts/macos-desktop/tests/main.swift scripts/macos-desktop/Language.swift scripts/macos-desktop/UpdateInstaller.swift -o "$RUNNER_TEMP/check-updater"
           "$RUNNER_TEMP/check-updater" dist/*-macos-arm64.zip "$EXPECTED_VERSION"
           python3 scripts/verify-release-launch.py "$RUNNER_TEMP/native/WakeHinge.app/Contents/MacOS/launch-wakehinge" "$EXPECTED_VERSION"
       - name: Launch the Windows desktop executable

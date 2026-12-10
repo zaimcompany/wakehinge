@@ -16,7 +16,7 @@
   "lid_title": "Close the lid",
   "lid_copy": "On a Mac, enable closed-lid protection and approve the administrator prompt. On Windows, set the lid action to “Do nothing”. Linux uses systemd and may also need a desktop power setting. Your screen can still lock.",
   "panel_alt": "WakeHinge’s macOS panel showing manual protection, closed-lid settings, tool connections and updates",
-  "caption": "The native macOS panel. The desktop interface is currently in Turkish.",
+  "caption": "The native macOS panel with English selected.",
   "download_heading": "Get WakeHinge.",
   "release_template": "Latest stable release · {version}",
   "no_release": "The first public release is being prepared. Packages will appear here when published.",
@@ -26,5 +26,6 @@
   "windows_help": "Extract the ZIP to a folder you want to keep, then open WakeHinge.exe. Choose x64 for Intel and AMD processors. Windows may show an unknown-publisher warning.",
   "linux_help": "On Debian or Ubuntu, open the DEB with your software installer. On another systemd desktop, extract the tar.gz and launch wakehinge-gtk. The portable version requires Python 3, PyGObject and GTK 3.",
   "guide_link": "User guide",
-  "license_link": "MIT license"
+  "license_link": "MIT license",
+  "panel_image": "macos-panel-en.png"
 }

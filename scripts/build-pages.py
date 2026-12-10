@@ -17,6 +17,7 @@ ASSETS = (
     SITE / "icon.webp",
     ROOT / "assets/brand/social-preview.png",
     ROOT / "docs/images/macos-panel.png",
+    ROOT / "docs/images/macos-panel-en.png",
 )
 
 

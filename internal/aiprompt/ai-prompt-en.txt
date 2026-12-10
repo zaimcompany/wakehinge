@@ -1,0 +1,5 @@
+I use WakeHinge to keep my computer awake. My task is: [describe the task].
+
+If your local tool is already connected to WakeHinge, run the task normally. Its hooks signal when work starts and ends. If you already have an authorized local WakeHinge API integration instead, create one job, renew it while working, and release it on completion, error or cancellation. Respect my choice if I turn protection off.
+
+If you cannot signal WakeHinge from this chat, tell me before you start so I can start a manual session. Never ask me to paste an API key into chat. Only tell me protection is active if you can verify it.
