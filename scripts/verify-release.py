@@ -52,7 +52,7 @@ def verify_macos(path, version, arch):
         require(info["CFBundleExecutable"] == "launch-wakehinge", f"Wrong bundle launcher: {path.name}")
         for binary in ("launch-wakehinge", "wakehinge"):
             architecture = "x86_64" if arch == "amd64" else "arm64"
-            subprocess.run(["lipo", "-verify_arch", architecture, str(contents / "MacOS" / binary)], check=True)
+            subprocess.run(["lipo", str(contents / "MacOS" / binary), "-verify_arch", architecture], check=True)
         subprocess.run(["codesign", "--verify", "--strict", "--deep", str(bundle)], check=True)
 
 
